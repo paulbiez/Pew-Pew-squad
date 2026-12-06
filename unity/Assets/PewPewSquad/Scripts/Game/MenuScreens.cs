@@ -28,10 +28,17 @@ namespace PewPewSquad.Game
         private static readonly Color Background = Shapes.Hex(0x1b2238);
         private static readonly Color TabBarColor = Shapes.Hex(0x141a2b);
 
+        private static readonly Color PosterBottom = Shapes.Hex(0xf29a3e);
+
         private readonly Sprite chick;
+        private readonly Texture2D poster;
         private GUIStyle title, text, buttonLabel, small;
 
-        public MenuScreens(Sprite chick) { this.chick = chick; }
+        public MenuScreens(Sprite chick, Texture2D poster)
+        {
+            this.chick = chick;
+            this.poster = poster;
+        }
 
         // Hub, shop, hero or missions: the tab bar is drawn under each of them
         public Command Draw(AppPage page, Profile p)
@@ -73,14 +80,15 @@ namespace PewPewSquad.Game
 
         private Command Hub(Profile p)
         {
-            CoinPill(p);
-            Text(new Rect(0, 70, 540, 56), "PEW PEW SQUAD", title, Color.white, true);
-            // The chick you have equipped, as tall as a big button
-            var item = Catalog.Find(p.Chick);
-            float h = 280, w = h * chick.bounds.size.x / chick.bounds.size.y;
-            DrawChick(new Rect(270 - w / 2, 150, w, h), item);
-            Text(new Rect(0, 446, 540, 30), $"Laser: {Catalog.Find(p.Laser).Name}", small, Color.white, true);
-            if (Btn(new Rect(90, 500, 360, 86), "▶ JOGAR", Orange))
+            // The poster (title included) across the full width, then its orange
+            // background carries on down to the tab bar
+            float ph = poster == null ? 0 : 540f * poster.height / poster.width;
+            if (poster != null) GUI.DrawTexture(new Rect(0, 0, 540, ph), poster);
+            GUI.color = PosterBottom;
+            GUI.DrawTexture(new Rect(0, ph - 1, 540, 860 - ph + 1), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            CoinPill(p, 18, 520); // under the poster, not over its title
+            if (Btn(new Rect(90, 590, 360, 86), "▶ JOGAR", Color.black))
                 return new Command { Kind = CommandKind.Play };
             return new Command();
         }
@@ -184,13 +192,13 @@ namespace PewPewSquad.Game
             CoinPill(p);
         }
 
-        private void CoinPill(Profile p)
+        private void CoinPill(Profile p, float x = 18, float y = 18)
         {
             var old = GUI.color;
             GUI.color = new Color(0, 0, 0, 0.45f);
-            GUI.DrawTexture(new Rect(18, 18, 130, 40), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x, y, 130, 40), Texture2D.whiteTexture);
             GUI.color = old;
-            Text(new Rect(18, 18, 130, 40), $"● {p.Coins}", text, Shapes.Hex(0xffd23f));
+            Text(new Rect(x, y, 130, 40), $"● {p.Coins}", text, Shapes.Hex(0xffd23f));
         }
 
         private Command TabBar(AppPage current)
@@ -204,7 +212,7 @@ namespace PewPewSquad.Game
             if (Tab(185, "Herói", current == AppPage.Hero)) cmd = new Command { Kind = CommandKind.Go, Page = AppPage.Hero };
             if (Tab(365, "Missões", current == AppPage.Missions)) cmd = new Command { Kind = CommandKind.Go, Page = AppPage.Missions };
             // The middle one is the play button
-            if (Btn(new Rect(234, 812, 72, 72), "▶", Orange, 30, round: true)) cmd = new Command { Kind = CommandKind.Play };
+            if (Btn(new Rect(234, 812, 72, 72), "▶", Color.black, 30, round: true)) cmd = new Command { Kind = CommandKind.Play };
             return cmd;
         }
 

@@ -30,6 +30,13 @@ namespace PewPewSquad.EditorTools
                 importer.filterMode = FilterMode.Bilinear;
                 importer.maxTextureSize = 2048;
             }
+
+            // The poster is a painted illustration, not pixel art: smooth scaling
+            if (assetPath.StartsWith(SpritesFolder + "poster/"))
+            {
+                importer.filterMode = FilterMode.Bilinear;
+                importer.maxTextureSize = 2048;
+            }
         }
     }
 }

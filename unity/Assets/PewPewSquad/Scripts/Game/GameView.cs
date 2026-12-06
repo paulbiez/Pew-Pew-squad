@@ -93,7 +93,9 @@ namespace PewPewSquad.Game
 
             sfx = new SfxSynth(gameObject);
             profile = ProfileStore.Load();
-            menus = new MenuScreens(chickHero);
+            var poster = Resources.Load<Texture2D>("Sprites/poster/poster");
+            if (poster == null) Debug.LogWarning("[PewPewSquad] missing Sprites/poster/poster: run node unity/Tools/sync-assets.mjs");
+            menus = new MenuScreens(chickHero, poster);
             page = AppPage.Hub;
         }
 
