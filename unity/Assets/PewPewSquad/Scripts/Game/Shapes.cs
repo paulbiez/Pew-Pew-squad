@@ -1,6 +1,7 @@
 // Sprites drawn in code at start-up: no image files needed for the bolts,
 // crows, the lane, gates, pads, tubes and particles. The chick and the zombie come from art-source.
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PewPewSquad.Game
@@ -33,8 +34,8 @@ namespace PewPewSquad.Game
                 return new Color(0, 0, 0, Mathf.Clamp01(1 - d) * 0.8f);
             });
             Rounded = Make(64, 32, (x, y) => new Color(1, 1, 1, RoundRect(x * 64, y * 32, 64, 32, 10)));
-            BoltBlue = Make(24, 56, (x, y) => BoltPixel(x, y, Hex(0x3fa9ff)));
-            BoltRed = Make(24, 56, (x, y) => BoltPixel(x, y, Hex(0xff3b30)));
+            BoltBlue = Bolt(0x3fa9ff);
+            BoltRed = Bolt(0xff3b30);
             Crow = Make(96, 64, CrowPixel);
             Ring = Make(96, 96, (x, y) =>
             {
@@ -50,6 +51,19 @@ namespace PewPewSquad.Game
                 c.a = a;
                 return c;
             });
+        }
+
+        // A laser beam with the given glow colour (0xRRGGBB), made once per colour: the shop's lasers
+        private static readonly Dictionary<int, Sprite> bolts = new Dictionary<int, Sprite>();
+
+        public static Sprite Bolt(int glowRgb)
+        {
+            if (!bolts.TryGetValue(glowRgb, out var s))
+            {
+                s = Make(24, 56, (x, y) => BoltPixel(x, y, Hex(glowRgb)));
+                bolts[glowRgb] = s;
+            }
+            return s;
         }
 
         // ---------- Pixel functions (x, y in 0..1, y up) ----------

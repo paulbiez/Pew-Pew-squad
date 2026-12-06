@@ -9,6 +9,12 @@ APK Android.
 
 ## Como se joga
 
+- O jogo abre no **hub**: o pintinho equipado, o botão **JOGAR** e uma barra
+  embaixo com **Loja**, **Herói**, o botão de jogar e **Missões**. Na **Loja**
+  compra-se pintinhos coloridos e lasers (moedas do bolso, não da partida); no
+  **Herói** equipa-se o que já foi comprado; **Missões** pagam moedas uma vez
+  quando completadas. Ao fim da partida, **Jogar de novo** ou **Menu**. O botão
+  voltar do Android (ou Esc) sai da partida e vai ao hub.
 - Arraste o dedo (ou o mouse, ou ← →) para mover o pintinho na base da pista.
 - A pistola dispara sem parar **tiros laser azuis**, retos e baixos. Cada
   portão `x2`/`x3` que um raio atravessa o multiplica (uma vez por portão; os

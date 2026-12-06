@@ -26,6 +26,15 @@ namespace PewPewSquad.Game
         private SfxSynth sfx;
         private bool paused;
 
+        // The app: the hub, the shop, the hero, the missions, or a run (Playing)
+        private AppPage page = AppPage.Hub;
+        private Profile profile;
+        private MenuScreens menus;
+        private bool runCredited;   // the coins of this run are in the profile already
+        private Transform world;    // everything of a run; switched off in the menus
+        private Color heroTint = Color.white;
+        private Sprite laserSprite;
+
         private Sprite chickHero;
         private Sprite[] zombieWalk; // the walk cycle, cut from the 4x4 sheet
         private SpritePool shadows, bolts, highBolts, enemies, crows, bosses, bars, gates, fx, tubes;
@@ -60,17 +69,21 @@ namespace PewPewSquad.Game
             chickHero = LoadSprite("Sprites/chick/chick-back");
             zombieWalk = LoadSheet("Sprites/zombie/zombie-walk", 4, 4);
 
+            var worldGo = new GameObject("world");
+            worldGo.transform.SetParent(transform, false);
+            world = worldGo.transform;
+
             BuildStatic();
-            shadows = new SpritePool("shadow", OrderShadows, transform);
-            enemies = new SpritePool("enemy", OrderEnemies, transform);
-            bolts = new SpritePool("bolt", OrderBolts, transform);
-            highBolts = new SpritePool("high-bolt", OrderHighBolts, transform);
-            crows = new SpritePool("crow", OrderCrows, transform);
-            bosses = new SpritePool("boss", OrderBoss, transform);
-            bars = new SpritePool("bar", OrderBoss + 1, transform);
-            gates = new SpritePool("gate", OrderGates, transform);
-            tubes = new SpritePool("tube", OrderSides, transform);
-            fx = new SpritePool("fx", OrderFx, transform);
+            shadows = new SpritePool("shadow", OrderShadows, world);
+            enemies = new SpritePool("enemy", OrderEnemies, world);
+            bolts = new SpritePool("bolt", OrderBolts, world);
+            highBolts = new SpritePool("high-bolt", OrderHighBolts, world);
+            crows = new SpritePool("crow", OrderCrows, world);
+            bosses = new SpritePool("boss", OrderBoss, world);
+            bars = new SpritePool("bar", OrderBoss + 1, world);
+            gates = new SpritePool("gate", OrderGates, world);
+            tubes = new SpritePool("tube", OrderSides, world);
+            fx = new SpritePool("fx", OrderFx, world);
             heroShadow = MakeRenderer("hero-shadow", OrderShadows);
             hero = MakeRenderer("hero", OrderHero);
             muzzle = MakeRenderer("muzzle", OrderHero + 1);
@@ -79,8 +92,49 @@ namespace PewPewSquad.Game
             buttonIcon = MakeRenderer("high-shot-icon", OrderButton + 2);
 
             sfx = new SfxSynth(gameObject);
+            profile = ProfileStore.Load();
+            menus = new MenuScreens(chickHero);
+            page = AppPage.Hub;
+        }
+
+        // A new run: the wave 1 of the level, with the chick and laser the player wears
+        private void StartRun()
+        {
             sim = new GameSimulation(Levels.Test(), System.Environment.TickCount);
+            particles.Clear();
+            displayedCoins = 0;
+            runCredited = false;
+            heroTint = Shapes.Hex(Catalog.Find(profile.Chick).Color);
+            laserSprite = Shapes.Bolt(Catalog.Find(profile.Laser).Color);
+            page = AppPage.Playing;
             ShowBanner("Onda 1");
+        }
+
+        // The run's coins go to the wallet once, however the run ends
+        private void CreditRun()
+        {
+            if (runCredited || sim == null) return;
+            runCredited = true;
+            profile.AddCoins(sim.Coins);
+            ProfileStore.Save(profile);
+        }
+
+        private void ApplyMenuCommand(Command c)
+        {
+            switch (c.Kind)
+            {
+                case CommandKind.Play: StartRun(); break;
+                case CommandKind.Go:
+                    if (page == AppPage.Playing) CreditRun();
+                    page = c.Page;
+                    break;
+                case CommandKind.Buy:
+                    if (profile.Buy(c.Item)) ProfileStore.Save(profile);
+                    break;
+                case CommandKind.Equip:
+                    if (profile.Equip(c.Item)) ProfileStore.Save(profile);
+                    break;
+            }
         }
 
         private static Sprite LoadSprite(string path)
@@ -109,7 +163,7 @@ namespace PewPewSquad.Game
         private SpriteRenderer MakeRenderer(string name, int order)
         {
             var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
+            go.transform.SetParent(world, false);
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sortingOrder = order;
             return sr;
@@ -158,19 +212,38 @@ namespace PewPewSquad.Game
         private void Update()
         {
             FitCamera();
+            world.gameObject.SetActive(page == AppPage.Playing);
+            // The Android back button (or Escape): leave the run, or go back to the hub
+            if (Input.GetKeyDown(KeyCode.Escape)) Back();
+            if (page != AppPage.Playing) return;
+
             if (!paused)
             {
                 ReadInput();
                 sim.Step(Time.deltaTime);
                 HandleEvents();
             }
-            if (sim.State == GameState.Won || sim.State == GameState.Lost) ReadRestart();
             UpdateParticles(paused ? 0 : Mathf.Min(Time.deltaTime, Config.MaxStep));
             Draw();
         }
 
-        private void OnApplicationPause(bool pause) => paused = pause;
-        private void OnApplicationFocus(bool focus) { if (!focus) paused = true; else paused = false; }
+        private void Back()
+        {
+            if (page == AppPage.Playing) CreditRun();
+            page = AppPage.Hub;
+        }
+
+        private void OnApplicationPause(bool pause)
+        {
+            paused = pause;
+            if (pause && profile != null) ProfileStore.Save(profile);
+        }
+
+        private void OnApplicationFocus(bool focus)
+        {
+            paused = !focus;
+            if (!focus && profile != null) ProfileStore.Save(profile);
+        }
 
         // Fits the 540x960 area: full height on wide screens, full width on tall ones
         private void FitCamera()
@@ -225,17 +298,11 @@ namespace PewPewSquad.Game
         private Vector3 lastMouse;
         private float endTime;
 
-        private void ReadRestart()
+        // Missions count what the player did in the run; a mission that completes says so
+        private void CountStat(Stat stat)
         {
-            // A short delay so the tap that was dragging the hero doesn't restart at once
-            if (Time.unscaledTime - endTime < 1f) return;
-            bool tap = Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return);
-            for (int i = 0; i < Input.touchCount; i++) tap |= Input.GetTouch(i).phase == TouchPhase.Began;
-            if (!tap) return;
-            sim.Restart();
-            particles.Clear();
-            displayedCoins = 0;
-            ShowBanner("Onda 1");
+            int paid = profile.AddStat(stat, 1);
+            if (paid > 0) ShowBanner($"Missão concluída! +{paid}");
         }
 
         private void HandleEvents()
@@ -249,11 +316,13 @@ namespace PewPewSquad.Game
                         Burst(e.X, e.Y, 10, Shapes.Hex(0x20232e), 4.5f, 160);
                         Burst(e.X, e.Y, 4, Shapes.Hex(0xff3b30), 3f, 120);
                         sfx.Play("crow");
+                        CountStat(Stat.CrowKills);
                         break;
                     case EventKind.Pop:
                         Burst(e.X, e.Y, 5, Shapes.Hex(0xff4a3d), 3.5f, 120);
                         Burst(e.X, e.Y, 2, Shapes.Hex(0xffe14a), 3f, 100);
                         sfx.Play("pop");
+                        CountStat(Stat.ZombieKills);
                         break;
                     case EventKind.BossHit:
                         Burst(e.X, e.Y, 1, Gold, 3f, 80);
@@ -264,6 +333,7 @@ namespace PewPewSquad.Game
                         Burst(e.X, e.Y, 30 + e.Value, Gold, 6f, 220 + e.Value * 2);
                         Burst(e.X, e.Y, 15 + e.Value / 2, Color.white, 4f, 200 + e.Value * 2);
                         sfx.Play("boss", 0);
+                        CountStat(Stat.ZombieKills);
                         ShowBanner($"+{e.Value}");
                         break;
                     case EventKind.GateTriggered: sfx.Play("gate", 0.08f); break;
@@ -271,11 +341,14 @@ namespace PewPewSquad.Game
                     case EventKind.Won:
                         sfx.Play("win", 0);
                         endTime = Time.unscaledTime;
+                        CountStat(Stat.Wins);
+                        CreditRun();
                         break;
                     case EventKind.Lost:
                         Burst(e.X, e.Y, 30, Shapes.Hex(0xff4a3d), 5f, 260);
                         sfx.Play("lose", 0);
                         endTime = Time.unscaledTime;
+                        CreditRun();
                         break;
                 }
             }
@@ -348,7 +421,7 @@ namespace PewPewSquad.Game
             {
                 float s = Depth(c.Y), h = 32 * s, flip = 1;
                 SpritePool.Place(shadows.Next(), Shapes.Shadow, c.X + 2, c.Y + h * 0.45f, h * 0.35f, h * 0.15f, Shapes.WithAlpha(Color.white, 0.6f));
-                SpritePool.Place(bolts.Next(), Shapes.BoltBlue, c.X, c.Y, h * 0.45f * flip, h, Color.white);
+                SpritePool.Place(bolts.Next(), laserSprite, c.X, c.Y, h * 0.45f * flip, h, Color.white);
             }
 
             // The big ones are the same zombie, scaled up with their HP
@@ -462,7 +535,7 @@ namespace PewPewSquad.Game
             float h = HeroHeight, w = chickHero != null ? h * chickHero.bounds.size.x / chickHero.bounds.size.y : 48;
             float squash = 1 - sim.Recoil * 0.05f;
             SpritePool.Place(heroShadow, Shapes.Shadow, x + 3, Config.HeroY + h * 0.46f, w * 1.3f, 16, Color.white);
-            if (chickHero != null) SpritePool.Place(hero, chickHero, x, y, w * (2 - squash), h * squash, Color.white);
+            if (chickHero != null) SpritePool.Place(hero, chickHero, x, y, w * (2 - squash), h * squash, heroTint);
             else SpritePool.Place(hero, Shapes.Circle, x, y, 48, 48, Gold);
             // Spark at the tip of the staff, blue or red like the bolts it fires
             muzzle.enabled = sim.Recoil > 0.6f && sim.State == GameState.Playing;
@@ -489,6 +562,11 @@ namespace PewPewSquad.Game
 
         private void OnGUI()
         {
+            if (page != AppPage.Playing)
+            {
+                ApplyMenuCommand(menus.Draw(page, profile));
+                return;
+            }
             if (label == null)
                 label = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = false };
             float unit = Screen.height / (2 * cam.orthographicSize); // screen px per logical px
@@ -520,11 +598,9 @@ namespace PewPewSquad.Game
                 GUI.color = new Color(0, 0, 0, 0.6f);
                 GUI.DrawTexture(full, Texture2D.whiteTexture);
                 GUI.color = old;
-                bool won = sim.State == GameState.Won;
-                Text(Config.Width / 2, 360, won ? "Fase concluída!" : "Fim de jogo", 56, won ? Gold : Shapes.Hex(0xff5a4a), unit);
-                Text(Config.Width / 2, 440, $"Moedas: {sim.Coins}   Abates: {sim.Kills}", 26, Color.white, unit);
+                // A short delay so the tap that was dragging the hero doesn't press a button at once
                 if (Time.unscaledTime - endTime >= 1f)
-                    Text(Config.Width / 2, 540, "Toque para jogar de novo", 28, Color.white, unit);
+                    ApplyMenuCommand(menus.DrawResult(sim.State == GameState.Won, sim.Coins, sim.Kills));
             }
 
             if (paused) Text(Config.Width / 2, Config.Height / 2, "Pausado", 48, Color.white, unit);
