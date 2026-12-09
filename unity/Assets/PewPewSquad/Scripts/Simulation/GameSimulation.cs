@@ -208,6 +208,17 @@ namespace PewPewSquad.Simulation
             return b;
         }
 
+        // The alien is a big one with a fixed size (40% bigger than a walker) and 100 HP
+        public Unit SpawnAlien(float x, float y)
+        {
+            var a = Take(UnitKind.Boss, x, y, Config.AlienRadius);
+            a.VY = Config.AlienSpeed;
+            a.Hp = a.MaxHp = Config.AlienHp;
+            a.Alien = true;
+            Bosses.Add(a);
+            return a;
+        }
+
         private Unit Take(UnitKind kind, float x, float y, float r)
         {
             var u = pool.Count > 0 ? pool.Pop() : new Unit();
@@ -267,6 +278,13 @@ namespace PewPewSquad.Simulation
                 // In the middle of the formation, but fully above the screen however big it is
                 float r = Config.BossRadius(g.BossHp);
                 SpawnBoss(Config.LaneCenter, Math.Min(top - rows * spacing / 2, -r - 10), g.BossHp);
+            }
+            // Aliens spread across the lane, one behind the other
+            for (int i = 0; i < g.Aliens; i++)
+            {
+                float slot = (i + 0.5f) / g.Aliens;
+                float x = Config.LaneLeft + Config.AlienRadius + slot * (Config.LaneRight - Config.LaneLeft - 2 * Config.AlienRadius);
+                SpawnAlien(x, top - Config.AlienRadius - i * 90);
             }
             for (int i = 0; i < g.Crows; i++)
             {

@@ -25,6 +25,8 @@ APK Android.
   azul: o de **100** tem quase o dobro do tamanho, o de **500** é um gigante quase
   da largura da pista (e anda mais devagar). Valem HP/5 moedas e empurram os
   zumbis pequenos para o lado.
+- **Alienígenas** peludos com tentáculos: 40% maiores que o pintinho zumbi,
+  aguentam **100 tiros** e andam devagar. Três deles fecham a última onda.
 - **Corvos** vêm voando em zigue-zague por cima de tudo: o raio azul passa por
   baixo deles. Segure o **botão vermelho no canto inferior direito** (ou Espaço /
   ↑ no PC) para disparar **raios vermelhos no alto**, que só acertam os corvos
@@ -76,19 +78,29 @@ unity/
 └── Tools/                    sync-assets.mjs (copia a arte), make-icon.py
 ```
 
-A pista vai da borda esquerda da tela até os tubos de moedas à direita.
+A pista vai da borda esquerda da tela até os tubos de moedas à direita. A
+câmera é inclinada e em perspectiva, como no Mob Control (`GameView.FitCamera`):
+o chão, as sombras, os tubos e o botão ficam deitados na pista; o pintinho, os
+zumbis, os tiros, os corvos e os portões ficam em pé, virados para a câmera, e o
+que está longe fica menor.
 Tiros laser, corvos, pista, portões, botão e tubos de moedas são desenhados em código
 (`Shapes.cs`). Vêm de imagem o pintinho (`chick-back.png` no jogo; o ícone é um
 recorte de uma cena do jogo, em `art-source/icon/action-shot.png`, gerado pelo
 `Tools/make-icon.py`; os `*-source.png` são os originais em tamanho cheio e
-não vão para o jogo) e o zumbi (`art-source/image/zombie/zombie-walk.png`: 16
-quadros 300x324 numa folha 4x4, lidos da esquerda para a direita e de cima para
-baixo). A folha do zumbi saiu de um ciclo de caminhada de 32 quadros do vídeo
-`art-source/video/zombie-chick-source.mp4` (um a cada dois quadros), com o fundo
+não vão para o jogo) e o zumbi (`art-source/image/zombie/zombie-walk.png`: 32
+quadros 253x274 numa folha 8x4, lidos da esquerda para a direita e de cima para
+baixo). A folha do zumbi é o ciclo de caminhada inteiro: 32 quadros seguidos do
+vídeo `art-source/video/zombie-chick-source.mp4` (quadros 170 a 201), com o fundo
 preto recortado e o corpo levemente "desvirado" (a cabeça e o tronco esticados
 na horizontal para o bico ficar no meio), para ele andar de frente, para baixo.
 Ao contrário do pintinho, ele usa filtro bilinear (é um render 3D, não pixel
-art). Os sons também são sintetizados (`SfxSynth.cs`).
+art). O alienígena (`art-source/image/alien/alien-walk.png`, 49 quadros 239x290
+em 7x7) saiu do mesmo jeito do vídeo `art-source/video/alien-source.mp4`: o
+ciclo inteiro de 49 quadros seguidos (15 a 63), girado para ficar em pé e com o fundo
+preto recortado. Ele já vem de frente e um pouco visto de cima, como a câmera
+do jogo. As duas folhas tocam a 24 quadros por segundo, como os vídeos (os
+zumbis grandes a 18), e cada quadro se funde no seguinte (`GameView.DrawZombie`).
+Os sons também são sintetizados (`SfxSynth.cs`).
 
 ## Ajustes
 

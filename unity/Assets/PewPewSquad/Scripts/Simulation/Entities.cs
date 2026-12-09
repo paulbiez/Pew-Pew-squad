@@ -19,6 +19,7 @@ namespace PewPewSquad.Simulation
         public float Radius;
         public int Hp, MaxHp;      // bosses only
         public float HitFlash;     // bosses: 1 when hit, fades out
+        public bool Alien;         // bosses: the alien (drawn with its own sheet, fixed size)
         public float Walk;         // phase of the walk / flap / flicker animation
         // Bit i set = this bolt already went through gate i (clones inherit it,
         // so a gate can multiply a bolt only once)
@@ -35,6 +36,7 @@ namespace PewPewSquad.Simulation
             Radius = radius;
             Hp = MaxHp = 1;
             HitFlash = 0;
+            Alien = false;
             Walk = 0;
             PassedGates = 0;
             Dead = false;

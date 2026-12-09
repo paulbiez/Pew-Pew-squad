@@ -3,8 +3,8 @@
 // button, and draws its lists.
 //
 // Coordinates: the simulation uses logical pixels on a 540x960 screen with y
-// down; the world is the same with y flipped (world = (x, -y)), and the
-// orthographic camera fits the 9:16 area inside any screen.
+// down; the world is the same with y flipped (world = (x, -y, 0)) and the
+// ground is the plane z = 0. A perspective camera looks up the lane at an angle (FitCamera).
 using System.Collections.Generic;
 using PewPewSquad.Simulation;
 using UnityEngine;
@@ -37,6 +37,7 @@ namespace PewPewSquad.Game
 
         private Sprite chickHero;
         private Sprite[] zombieWalk; // the walk cycle, cut from the 4x4 sheet
+        private Sprite[] alienWalk;  // the alien's walk cycle, same layout
         private SpritePool shadows, bolts, highBolts, enemies, crows, bosses, bars, gates, fx, tubes;
         private SpriteRenderer hero, heroShadow, muzzle, defenseLine, button, buttonRing, buttonIcon;
         private readonly HashSet<int> buttonFingers = new HashSet<int>(); // touches that started on the button
@@ -49,7 +50,7 @@ namespace PewPewSquad.Game
 
         private struct Particle
         {
-            public float X, Y, VX, VY, Life, MaxLife, Size;
+            public float X, Y, VX, VY, Life, MaxLife, Size, Height;
             public Color Color;
         }
 
@@ -60,18 +61,19 @@ namespace PewPewSquad.Game
             Input.multiTouchEnabled = true; // one finger drags, another can hold the high-shot button
 
             cam = GetComponent<Camera>();
-            cam.orthographic = true;
+            cam.orthographic = false;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Shapes.Hex(0x1b2238);
             cam.transform.position = new Vector3(Config.Width / 2, -Config.Height / 2, -10);
 
             Shapes.Build();
             chickHero = LoadSprite("Sprites/chick/chick-back");
-            zombieWalk = LoadSheet("Sprites/zombie/zombie-walk", 4, 4);
+            zombieWalk = LoadSheet("Sprites/zombie/zombie-walk", 8, 4);
+            alienWalk = LoadSheet("Sprites/alien/alien-walk", 7, 7);
 
-            var worldGo = new GameObject("world");
-            worldGo.transform.SetParent(transform, false);
-            world = worldGo.transform;
+            // At the scene root, not under the camera: the camera moves and turns (FitCamera)
+            // and must not carry the lane along
+            world = new GameObject("world").transform;
 
             BuildStatic();
             shadows = new SpritePool("shadow", OrderShadows, world);
@@ -175,24 +177,23 @@ namespace PewPewSquad.Game
         private void BuildStatic()
         {
             float laneW = Config.LaneRight - Config.LaneLeft;
-            // Background covers more than 9:16 so taller phones see no edge
+            // The camera sees far up the lane (where the enemies come from): the ground,
+            // lane and rails run from well beyond the top to past the bottom
+            const float far = -2400, near = 1300, mid = (far + near) / 2, len = near - far;
             SpritePool.Place(MakeRenderer("background", OrderBackground), Shapes.White,
-                Config.Width / 2, Config.Height / 2, Config.Width * 3, Config.Height * 2, Shapes.Hex(0x1b2238));
+                Config.Width / 2, mid, Config.Width * 8, len * 2, Shapes.Hex(0x1b2238));
             SpritePool.Place(MakeRenderer("lane", OrderLane), Shapes.LaneGradient,
-                Config.LaneCenter, Config.Height / 2, laneW, Config.Height * 1.6f, Color.white);
+                Config.LaneCenter, mid, laneW, len, Color.white);
             // Faint stripes across the lane for a sense of depth
-            for (int i = 0; i < 12; i++)
-            {
-                float y = 40 + i * 80;
+            for (float y = far + 40; y < near; y += 80)
                 SpritePool.Place(MakeRenderer("stripe", OrderLane), Shapes.White,
                     Config.LaneCenter, y, laneW, 2, Shapes.WithAlpha(Color.white, 0.06f));
-            }
             // Stone/metal rails with a highlight
             foreach (float x in new[] { Config.LaneLeft - 7, Config.LaneRight + 7 })
             {
-                SpritePool.Place(MakeRenderer("rail", OrderRails), Shapes.White, x, Config.Height / 2, 14, Config.Height * 1.6f, Shapes.Hex(0x5d6475));
-                SpritePool.Place(MakeRenderer("rail-light", OrderRails), Shapes.White, x - 3, Config.Height / 2, 3, Config.Height * 1.6f, Shapes.Hex(0x9aa3b5));
-                SpritePool.Place(MakeRenderer("rail-dark", OrderRails), Shapes.White, x + 5, Config.Height / 2, 2, Config.Height * 1.6f, Shapes.Hex(0x343947));
+                SpritePool.Place(MakeRenderer("rail", OrderRails), Shapes.White, x, mid, 14, len, Shapes.Hex(0x5d6475));
+                SpritePool.Place(MakeRenderer("rail-light", OrderRails), Shapes.White, x - 3, mid, 3, len, Shapes.Hex(0x9aa3b5));
+                SpritePool.Place(MakeRenderer("rail-dark", OrderRails), Shapes.White, x + 5, mid, 2, len, Shapes.Hex(0x343947));
             }
             // Defense line just above the hero
             defenseLine = MakeRenderer("defense-line", OrderRails);
@@ -247,17 +248,42 @@ namespace PewPewSquad.Game
             if (!focus && profile != null) ProfileStore.Save(profile);
         }
 
-        // Fits the 540x960 area: full height on wide screens, full width on tall ones
+        private int fitWidth, fitHeight;
+
+        // A perspective camera tilted up the lane. It is placed so the bottom of the
+        // 540x960 area (a bit wider, for the tubes) spans the screen's bottom edge and
+        // the top of the lane is in view; what is further away fills the top of the screen.
         private void FitCamera()
         {
+            if (Screen.width == fitWidth && Screen.height == fitHeight) return;
+            fitWidth = Screen.width;
+            fitHeight = Screen.height;
+            cam.orthographic = false;
+            cam.fieldOfView = Fov;
+            cam.nearClipPlane = 1;
+            cam.farClipPlane = 20000;
+            cam.transform.rotation = Upright;
+
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
-            cam.orthographicSize = Mathf.Max(Config.Height / 2, Config.Width / 2 / aspect);
+            float tanV = Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad), tanH = tanV * aspect;
+            Vector3 bottomRay = Upright * new Vector3(0, -tanV, 1), topRay = Upright * new Vector3(0, tanV, 1);
+            // Height over the ground: wide enough at the bottom edge...
+            float h = (Config.Width / 2 + 16) * bottomRay.z / tanH;
+            // ...and high enough that the top ray reaches past the top of the lane (y = 0)
+            if (topRay.z > 0.01f)
+                h = Mathf.Max(h, Config.Height / (topRay.y / topRay.z - bottomRay.y / bottomRay.z));
+            // The bottom ray meets the ground at the bottom of the area (y = 960)
+            float camY = -Config.Height - h / bottomRay.z * bottomRay.y;
+            cam.transform.position = new Vector3(Config.Width / 2, camY, -h);
         }
 
+        // The point of the ground (logical) under a screen point
         private Vector2 ToLogical(Vector3 screen)
         {
-            var w = cam.ScreenToWorldPoint(screen);
-            return new Vector2(w.x, -w.y);
+            var ray = cam.ScreenPointToRay(screen);
+            if (ray.direction.z < 1e-4f) return new Vector2(sim.TargetX, 0);
+            var p = ray.origin + ray.direction * (-ray.origin.z / ray.direction.z);
+            return new Vector2(p.x, -p.y);
         }
 
         // Drag anywhere: the hero follows the finger (or mouse, or arrow keys).
@@ -315,8 +341,8 @@ namespace PewPewSquad.Game
                 {
                     case EventKind.Shot: sfx.Play(e.Value == 1 ? "zap" : "shot", 0.1f); break;
                     case EventKind.CrowDown:
-                        Burst(e.X, e.Y, 10, Shapes.Hex(0x20232e), 4.5f, 160);
-                        Burst(e.X, e.Y, 4, Shapes.Hex(0xff3b30), 3f, 120);
+                        Burst(e.X, e.Y, 10, Shapes.Hex(0x20232e), 4.5f, 160, FlyHeight);
+                        Burst(e.X, e.Y, 4, Shapes.Hex(0xff3b30), 3f, 120, FlyHeight);
                         sfx.Play("crow");
                         CountStat(Stat.CrowKills);
                         break;
@@ -364,7 +390,8 @@ namespace PewPewSquad.Game
 
         // ---------- Particles ----------
 
-        private void Burst(float x, float y, int n, Color color, float size, float speed)
+        // Particles fly at a height (the gun's by default: where the bolts hit)
+        private void Burst(float x, float y, int n, Color color, float size, float speed, float height = GunHeight)
         {
             for (int i = 0; i < n && particles.Count < 1500; i++)
             {
@@ -373,7 +400,7 @@ namespace PewPewSquad.Game
                 particles.Add(new Particle
                 {
                     X = x, Y = y, VX = Mathf.Cos(a) * s, VY = Mathf.Sin(a) * s,
-                    Life = life, MaxLife = life, Size = size * (0.6f + Random.value * 0.8f), Color = color
+                    Life = life, MaxLife = life, Size = size * (0.6f + Random.value * 0.8f), Color = color, Height = height
                 });
             }
         }
@@ -400,8 +427,30 @@ namespace PewPewSquad.Game
 
         // ---------- Drawing ----------
 
-        // Slight perspective: things further up the lane are a bit smaller
-        private static float Depth(float y) => 0.82f + 0.22f * Mathf.Clamp01(y / Config.Height);
+        // The camera looks up the lane at an angle (like Mob Control), with real perspective:
+        // far things are smaller. The lane, shadows, tubes and the button lie on the ground;
+        // the hero, zombies, bolts, crows and gates stand up, facing the camera.
+        private const float Tilt = 35f, Fov = 40f;                // degrees from straight down; vertical field of view
+        private const float HeroFeetY = Config.MuzzleY + 12;      // the hero stands just behind its muzzle
+        private const float GunHeight = 82, GateMid = GunHeight; // blue bolts fly at the gun's height, through the gates
+        private const float FlyHeight = 150;                     // crows and red bolts, over everyone's heads
+        private static readonly Quaternion Upright = Quaternion.Euler(-Tilt, 0, 0);
+        private static readonly Vector3 Up = Upright * Vector3.up;       // "up" for a standing sprite
+        private static readonly Vector3 Toward = Upright * Vector3.back; // towards the camera
+
+        // The point `height` above the ground point (x, y) (logical, y down)
+        private static Vector3 Above(float x, float y, float height) => new Vector3(x, -y, 0) + Up * height;
+
+        // A sprite standing up and facing the camera, its centre `height` above the ground point (x, y)
+        private static void PlaceUp(SpriteRenderer sr, Sprite s, float x, float y, float height, float w, float h, Color c, float angle = 0)
+        {
+            SpritePool.Place(sr, s, x, y, w, h, c, angle);
+            sr.transform.position = Above(x, y, height);
+            sr.transform.rotation = Upright * sr.transform.rotation;
+        }
+
+        // Pieces of one thing (a gate, an HP bar) sit at the same depth: nudge the front ones forward
+        private static void Nudge(SpriteRenderer sr, float amount) => sr.transform.position += Toward * amount;
 
         private void Draw()
         {
@@ -415,15 +464,15 @@ namespace PewPewSquad.Game
             {
                 var z = ZombieRect(e);
                 SpritePool.Place(shadows.Next(), Shapes.Shadow, e.X + 2, z.yMax - z.height * 0.03f, z.width * 0.6f, z.height * 0.12f, Color.white);
-                DrawZombie(enemies.Next(), e, z, Color.white);
+                DrawZombie(enemies.Next(), enemies.Next(), e, z, Color.white);
             }
 
-            // Blue laser shots: low, a small shadow right under them
+            // Blue laser shots: at the gun's height, a small shadow on the ground under them
             foreach (var c in sim.Bolts)
             {
-                float s = Depth(c.Y), h = 32 * s, flip = 1;
-                SpritePool.Place(shadows.Next(), Shapes.Shadow, c.X + 2, c.Y + h * 0.45f, h * 0.35f, h * 0.15f, Shapes.WithAlpha(Color.white, 0.6f));
-                SpritePool.Place(bolts.Next(), laserSprite, c.X, c.Y, h * 0.45f * flip, h, Color.white);
+                const float h = 32;
+                SpritePool.Place(shadows.Next(), Shapes.Shadow, c.X, c.Y, h * 0.35f, h * 0.15f, Shapes.WithAlpha(Color.white, 0.6f));
+                PlaceUp(bolts.Next(), laserSprite, c.X, c.Y, GunHeight, h * 0.45f, h, Color.white);
             }
 
             // The big ones are the same zombie, scaled up with their HP
@@ -432,25 +481,27 @@ namespace PewPewSquad.Game
                 var z = ZombieRect(b);
                 SpritePool.Place(shadows.Next(), Shapes.Shadow, b.X + 4, z.yMax - z.height * 0.03f, z.width * 0.6f, z.height * 0.12f, Color.white);
                 var tint = Color.Lerp(Color.white, new Color(1, 0.5f, 0.5f), b.HitFlash);
-                DrawZombie(bosses.Next(), b, z, tint);
+                DrawZombie(bosses.Next(), bosses.Next(), b, z, tint);
                 // HP bar over the head (the number is drawn in OnGUI)
-                float bw = z.width * 0.6f, frac = (float)b.Hp / b.MaxHp, by = z.yMin - 4;
-                SpritePool.Place(bars.Next(), Shapes.White, b.X, by, bw + 4, 10, Shapes.Hex(0x1a1a1a));
-                SpritePool.Place(bars.Next(), Shapes.White, b.X - bw / 2 + bw * frac / 2, by, bw * frac, 6, Shapes.Hex(0xe8322e));
+                float bw = z.width * 0.6f, frac = (float)b.Hp / b.MaxHp, bh = z.height + 8;
+                PlaceUp(bars.Next(), Shapes.White, b.X, z.yMax, bh, bw + 4, 10, Shapes.Hex(0x1a1a1a));
+                var fill = bars.Next();
+                PlaceUp(fill, Shapes.White, b.X - bw / 2 + bw * frac / 2, z.yMax, bh, bw * frac, 6, Shapes.Hex(0xe8322e));
+                Nudge(fill, 0.5f);
             }
 
-            // Crows and red bolts fly high: bigger, with faint shadows far below them
+            // Crows and red bolts fly high, with faint shadows on the ground below them
             foreach (var c in sim.Crows)
             {
-                float s = Depth(c.Y), w = c.Radius * 5.6f * s, flap = 0.55f + 0.45f * Mathf.Abs(Mathf.Cos(c.Walk));
-                SpritePool.Place(shadows.Next(), Shapes.Shadow, c.X + 16, c.Y + 34, w * flap * 0.8f, w * 0.25f, Shapes.WithAlpha(Color.white, 0.45f));
-                SpritePool.Place(crows.Next(), Shapes.Crow, c.X, c.Y, w * flap, w * 0.67f, Color.white, c.VX * 0.004f);
+                float w = c.Radius * 5.6f, flap = 0.55f + 0.45f * Mathf.Abs(Mathf.Cos(c.Walk));
+                SpritePool.Place(shadows.Next(), Shapes.Shadow, c.X, c.Y, w * flap * 0.8f, w * 0.25f, Shapes.WithAlpha(Color.white, 0.45f));
+                PlaceUp(crows.Next(), Shapes.Crow, c.X, c.Y, FlyHeight, w * flap, w * 0.67f, Color.white, c.VX * 0.004f);
             }
             foreach (var c in sim.HighBolts)
             {
-                float s = Depth(c.Y), h = 38 * s, flip = 1;
-                SpritePool.Place(shadows.Next(), Shapes.Shadow, c.X + 14, c.Y + 34, h * 0.3f, h * 0.12f, Shapes.WithAlpha(Color.white, 0.4f));
-                SpritePool.Place(highBolts.Next(), Shapes.BoltRed, c.X, c.Y, h * 0.45f * flip, h, Color.white);
+                const float h = 38;
+                SpritePool.Place(shadows.Next(), Shapes.Shadow, c.X, c.Y, h * 0.3f, h * 0.12f, Shapes.WithAlpha(Color.white, 0.4f));
+                PlaceUp(highBolts.Next(), Shapes.BoltRed, c.X, c.Y, FlyHeight, h * 0.45f, h, Color.white);
             }
 
             DrawHero();
@@ -459,7 +510,7 @@ namespace PewPewSquad.Game
             foreach (var p in particles)
             {
                 float a = p.Life / p.MaxLife;
-                SpritePool.Place(fx.Next(), Shapes.Circle, p.X, p.Y, p.Size * (0.5f + a * 0.5f), p.Size * (0.5f + a * 0.5f), Shapes.WithAlpha(p.Color, a));
+                PlaceUp(fx.Next(), Shapes.Circle, p.X, p.Y, p.Height, p.Size * (0.5f + a * 0.5f), p.Size * (0.5f + a * 0.5f), Shapes.WithAlpha(p.Color, a));
             }
 
             defenseLine.color = Shapes.WithAlpha(Shapes.Hex(0xff4040), 0.35f + 0.2f * Mathf.Sin(Time.time * 4));
@@ -469,32 +520,42 @@ namespace PewPewSquad.Game
 
         // The hero and the zombie walkers are this tall (logical px)
         private const float HeroHeight = 100;
-        private const int ZombieFrames = 16;
+        // The sheets hold every frame of one walk cycle of their 24 fps videos (32 for the
+        // zombie, 49 for the alien). Played at that rate (frames per unit of Unit.Walk, which
+        // advances 10/s for a walker and 5/s for a big one), a bit slower for the big zombies,
+        // which walk slower; each frame fades into the next for a smooth loop at any frame rate.
+        private const float WalkerFps = 24, BigZombieFps = 18, AlienFps = 24;
 
         // Where a zombie is drawn: feet at the bottom of its body circle, as tall as the
         // hero for a walker, and taller in proportion to the radius for a big one
         private Rect ZombieRect(Unit u)
         {
-            float s = Depth(u.Y);
-            float h = HeroHeight * (u.Radius / Config.EnemyRadius) * s;
-            float w = zombieWalk != null ? h * zombieWalk[0].bounds.size.x / zombieWalk[0].bounds.size.y : h * 0.9f;
-            float feet = u.Y + u.Radius * s;
+            float h = HeroHeight * (u.Radius / Config.EnemyRadius);
+            var sheet = u.Alien ? alienWalk : zombieWalk;
+            float w = sheet != null ? h * sheet[0].bounds.size.x / sheet[0].bounds.size.y : h * 0.9f;
+            float feet = u.Y + u.Radius;
             return new Rect(u.X - w / 2, feet - h, w, h);
         }
 
-        private void DrawZombie(SpriteRenderer sr, Unit u, Rect z, Color tint)
+        // Standing on its feet (z.yMax); the nearer ones are drawn in front, by their distance to the camera
+        private void DrawZombie(SpriteRenderer sr, SpriteRenderer blend, Unit u, Rect z, Color tint)
         {
-            if (zombieWalk == null)
+            var sheet = u.Alien ? alienWalk : zombieWalk;
+            if (sheet == null)
             {
-                SpritePool.Place(sr, Shapes.Circle, z.center.x, z.center.y, z.width * 0.5f, z.width * 0.5f, Shapes.Hex(0x8a9a8a) * tint);
+                PlaceUp(sr, Shapes.Circle, u.X, z.yMax, z.width * 0.25f, z.width * 0.5f, z.width * 0.5f, Shapes.Hex(0x8a9a8a) * tint);
+                blend.enabled = false;
                 return;
             }
-            // Walk advances 10/s for a walker (5/s for a big one); a cycle is two steps of 2π
-            int frame = (int)(u.Walk / (4 * Mathf.PI) * ZombieFrames) % ZombieFrames;
-            SpritePool.Place(sr, zombieWalk[frame], z.center.x, z.center.y, z.width, z.height, tint);
-            // Lower on the screen = nearer: drawn in front of the others of its kind
-            var p = sr.transform.position;
-            sr.transform.position = new Vector3(p.x, p.y, -u.Y * 0.001f);
+            float fps = u.Alien ? AlienFps : u.Kind == UnitKind.Boss ? BigZombieFps : WalkerFps;
+            float rate = u.Kind == UnitKind.Boss ? 5 : 10;
+            // Offset by position so neighbours (and the three aliens) are out of step
+            float pos = u.Walk * fps / rate + Mathf.Abs(u.X * 0.37f + u.MaxHp);
+            int n = sheet.Length, frame = (int)pos % n;
+            float t = pos - Mathf.Floor(pos);
+            PlaceUp(sr, sheet[frame], u.X, z.yMax, z.height / 2, z.width, z.height, tint);
+            PlaceUp(blend, sheet[(frame + 1) % n], u.X, z.yMax, z.height / 2, z.width, z.height, new Color(tint.r, tint.g, tint.b, t));
+            Nudge(blend, 0.3f);
         }
 
         private void DrawGates()
@@ -502,13 +563,19 @@ namespace PewPewSquad.Game
             foreach (var g in sim.Gates)
             {
                 var body = Color.Lerp(Shapes.WithAlpha(Shapes.Hex(0x37d3ff), 0.45f), Shapes.WithAlpha(Color.white, 0.85f), g.Glow);
-                // Glow halo when triggered
+                // A standing panel at the height the blue bolts fly, a glow halo behind it when triggered
                 if (g.Glow > 0)
-                    SpritePool.Place(gates.Next(), Shapes.Rounded, g.X, g.Y, g.Width + 24 * g.Glow, 34 + 16 * g.Glow, Shapes.WithAlpha(Shapes.Hex(0x9ef0ff), 0.35f * g.Glow));
-                SpritePool.Place(gates.Next(), Shapes.Rounded, g.X, g.Y, g.Width, 34, body);
-                // Posts at both ends
-                SpritePool.Place(gates.Next(), Shapes.Rounded, g.X - g.Width / 2, g.Y, 10, 44, Shapes.Hex(0x1f8fc7));
-                SpritePool.Place(gates.Next(), Shapes.Rounded, g.X + g.Width / 2, g.Y, 10, 44, Shapes.Hex(0x1f8fc7));
+                    PlaceUp(gates.Next(), Shapes.Rounded, g.X, g.Y, GateMid, g.Width + 24 * g.Glow, 56 + 16 * g.Glow, Shapes.WithAlpha(Shapes.Hex(0x9ef0ff), 0.35f * g.Glow));
+                var panel = gates.Next();
+                PlaceUp(panel, Shapes.Rounded, g.X, g.Y, GateMid, g.Width, 56, body);
+                Nudge(panel, 0.5f);
+                // Posts at both ends, from the ground up
+                foreach (float px in new[] { g.X - g.Width / 2, g.X + g.Width / 2 })
+                {
+                    var post = gates.Next();
+                    PlaceUp(post, Shapes.Rounded, px, g.Y, 56, 10, 112, Shapes.Hex(0x1f8fc7));
+                    Nudge(post, 1f);
+                }
             }
         }
 
@@ -533,16 +600,16 @@ namespace PewPewSquad.Game
 
         private void DrawHero()
         {
-            float x = sim.HeroX, y = Config.HeroY + sim.Recoil * 4;
+            float x = sim.HeroX, feet = HeroFeetY + sim.Recoil * 4;
             float h = HeroHeight, w = chickHero != null ? h * chickHero.bounds.size.x / chickHero.bounds.size.y : 48;
             float squash = 1 - sim.Recoil * 0.05f;
-            SpritePool.Place(heroShadow, Shapes.Shadow, x + 3, Config.HeroY + h * 0.46f, w * 1.3f, 16, Color.white);
-            if (chickHero != null) SpritePool.Place(hero, chickHero, x, y, w * (2 - squash), h * squash, heroTint);
-            else SpritePool.Place(hero, Shapes.Circle, x, y, 48, 48, Gold);
-            // Spark at the tip of the staff, blue or red like the bolts it fires
+            SpritePool.Place(heroShadow, Shapes.Shadow, x + 3, HeroFeetY, w * 1.3f, 16, Color.white);
+            if (chickHero != null) PlaceUp(hero, chickHero, x, feet, h * squash / 2, w * (2 - squash), h * squash, heroTint);
+            else PlaceUp(hero, Shapes.Circle, x, feet, 24, 48, 48, Gold);
+            // Spark at the tip of the pistol, blue or red like the bolts it fires
             muzzle.enabled = sim.Recoil > 0.6f && sim.State == GameState.Playing;
             if (muzzle.enabled)
-                SpritePool.Place(muzzle, Shapes.Circle, sim.MuzzleX, Config.MuzzleY + sim.Recoil * 4, 22 * sim.Recoil, 22 * sim.Recoil,
+                PlaceUp(muzzle, Shapes.Circle, sim.MuzzleX, feet, GunHeight, 22 * sim.Recoil, 22 * sim.Recoil,
                     Shapes.WithAlpha(Shapes.Hex(sim.HighFire ? 0xff8a7a : 0x9fd4ff), 0.9f));
         }
 
@@ -571,26 +638,23 @@ namespace PewPewSquad.Game
             }
             if (label == null)
                 label = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = false };
-            float unit = Screen.height / (2 * cam.orthographicSize); // screen px per logical px
-
-            // Gate multipliers
-            foreach (var g in sim.Gates) Text(g.X, g.Y, "x" + g.Multiplier, 26, Color.white, unit);
-
-            // Boss HP above each boss
+            // On the lane, shrinking with the distance: gate multipliers on their panels, boss HP over the heads
+            foreach (var g in sim.Gates) WorldText(Above(g.X, g.Y, GateMid), "x" + g.Multiplier, 26, Color.white);
             foreach (var b in sim.Bosses)
             {
                 float size = Mathf.Clamp(b.Radius * 0.5f, 22, 40);
-                Text(b.X, ZombieRect(b).yMin - 4 - size * 0.8f, b.Hp.ToString(), size, Color.white, unit);
+                var z = ZombieRect(b);
+                WorldText(Above(b.X, z.yMax, z.height + 16 + size * 0.6f), b.Hp.ToString(), size, Color.white);
             }
 
-            // Coins counter over the tubes, wave at the top
-            Text(TubeX(1), TubeTop - 40, Mathf.RoundToInt(displayedCoins).ToString(), 30, Gold, unit);
-            Text(Config.LaneCenter, 34, $"{sim.Level.Name}  ·  Onda {sim.Wave}/{sim.WaveCount}", 22, Color.white, unit);
+            // On the screen: the wave at the top, the coins at the top right
+            HudText(Config.LaneCenter, 34, $"{sim.Level.Name}  ·  Onda {sim.Wave}/{sim.WaveCount}", 22, Color.white);
+            HudText(TubeX(1), 34, Mathf.RoundToInt(displayedCoins).ToString(), 30, Gold);
 
             if (bannerTimer > 0 && sim.State != GameState.Won && sim.State != GameState.Lost)
             {
                 float a = Mathf.Clamp01(bannerTimer * 2);
-                Text(Config.LaneCenter, 300, bannerText, 48, Shapes.WithAlpha(Color.white, a), unit);
+                HudText(Config.LaneCenter, 300, bannerText, 48, Shapes.WithAlpha(Color.white, a));
             }
 
             if (sim.State == GameState.Won || sim.State == GameState.Lost)
@@ -605,14 +669,30 @@ namespace PewPewSquad.Game
                     ApplyMenuCommand(menus.DrawResult(sim.State == GameState.Won, sim.Coins, sim.Kills));
             }
 
-            if (paused) Text(Config.Width / 2, Config.Height / 2, "Pausado", 48, Color.white, unit);
+            if (paused) HudText(Config.Width / 2, Config.Height / 2, "Pausado", 48, Color.white);
         }
 
-        // Centred text at a logical position, with a dark outline so it reads on any background
-        private void Text(float x, float y, string text, float size, Color color, float unit)
+        // Text at a point of the world: its size is in logical px at that depth, so far text is smaller
+        private void WorldText(Vector3 world, string text, float size, Color color)
         {
-            var sp = cam.WorldToScreenPoint(new Vector3(x, -y, 0));
-            float gx = sp.x, gy = Screen.height - sp.y;
+            var a = cam.WorldToScreenPoint(world);
+            if (a.z <= 0) return;
+            var b = cam.WorldToScreenPoint(world + Vector3.right);
+            float unit = Mathf.Abs(b.x - a.x); // screen px per logical px there
+            Label(a.x, Screen.height - a.y, text, size, color, unit);
+        }
+
+        // Text fixed on the screen, at a position of the 540x960 portrait area (like the menus)
+        private void HudText(float x, float y, string text, float size, Color color)
+        {
+            float s = Mathf.Min(Screen.width / Config.Width, Screen.height / Config.Height);
+            float ox = (Screen.width - Config.Width * s) / 2, oy = (Screen.height - Config.Height * s) / 2;
+            Label(ox + x * s, oy + y * s, text, size, color, s);
+        }
+
+        // Centred text at a GUI point, with a dark outline so it reads on any background
+        private void Label(float gx, float gy, string text, float size, Color color, float unit)
+        {
             label.fontSize = Mathf.Max(8, Mathf.RoundToInt(size * unit));
             var r = new Rect(gx - 400, gy - 100, 800, 200);
             float o = Mathf.Max(1, 2 * unit);

@@ -10,8 +10,8 @@ namespace PewPewSquad.Simulation
 
     // What enters from the top, Time seconds after the wave starts:
     // a formation of Count zombie chicks in Columns (8 fit side by side), a big one
-    // in the middle of it when BossHp > 0 (100 is medium, 500 a giant), and Crows
-    // flying in a loose line.
+    // in the middle of it when BossHp > 0 (100 is medium, 500 a giant), Crows
+    // flying in a loose line, and Aliens side by side across the lane.
     public sealed class SpawnGroup
     {
         public float Time;
@@ -19,6 +19,7 @@ namespace PewPewSquad.Simulation
         public int Columns;
         public int BossHp;
         public int Crows;
+        public int Aliens;
     }
 
     public sealed class WaveDef
@@ -62,7 +63,8 @@ namespace PewPewSquad.Simulation
                     new SpawnGroup { Time = 11, Crows = 5 },
                     new SpawnGroup { Time = 14, Count = 24, Columns = 8, BossHp = 100 },
                 } },
-                // 3: the giant (500), with a medium escort and crows overhead
+                // 3: the giant (500), with a medium escort and crows overhead,
+                // then three aliens to finish
                 new WaveDef { Groups = new[]
                 {
                     new SpawnGroup { Time = 0, Count = 32, Columns = 8 },
@@ -70,6 +72,7 @@ namespace PewPewSquad.Simulation
                     new SpawnGroup { Time = 7, Count = 16, Columns = 8, BossHp = 500 },
                     new SpawnGroup { Time = 13, Crows = 6 },
                     new SpawnGroup { Time = 18, Count = 32, Columns = 8, BossHp = 100 },
+                    new SpawnGroup { Time = 24, Aliens = 3 },
                 } },
             }
         };

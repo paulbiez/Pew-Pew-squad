@@ -253,6 +253,40 @@ namespace PewPewSquad.Tests
         }
 
         [Test]
+        public void AlienIs40PercentBiggerAndTakes100Hits()
+        {
+            var sim = Manual(Quiet());
+            var alien = sim.SpawnAlien(Config.LaneCenter, 200);
+            Assert.IsTrue(alien.Alien);
+            Assert.AreEqual(Config.EnemyRadius * 1.4f, alien.Radius, 0.001f);
+            Assert.AreEqual(100, alien.Hp);
+
+            for (int k = 0; k < 99; k++)
+            {
+                alien.Y = 200; // hold it in place
+                sim.SpawnBolt(Config.LaneCenter, alien.Y + 60, 0);
+                for (int i = 0; i < 12; i++) sim.Step(Dt);
+            }
+            Assert.AreEqual(1, alien.Hp, "99 hits leave it standing");
+            Assert.AreEqual(1, sim.Bosses.Count);
+
+            alien.Y = 200;
+            sim.SpawnBolt(Config.LaneCenter, alien.Y + 60, 0);
+            for (int i = 0; i < 12; i++) sim.Step(Dt);
+            Assert.AreEqual(0, sim.Bosses.Count, "the 100th hit destroys it");
+        }
+
+        [Test]
+        public void ThreeAliensComeNearTheEnd()
+        {
+            var last = Levels.Test().Waves[Levels.Test().Waves.Length - 1].Groups;
+            Assert.AreEqual(3, last[last.Length - 1].Aliens, "the last group of the last wave");
+            int total = 0;
+            foreach (var w in Levels.Test().Waves) foreach (var g in w.Groups) total += g.Aliens;
+            Assert.AreEqual(3, total);
+        }
+
+        [Test]
         public void BigOneShovesWalkersAside()
         {
             var sim = Manual(Quiet());

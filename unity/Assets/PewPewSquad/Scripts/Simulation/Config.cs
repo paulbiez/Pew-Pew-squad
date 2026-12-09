@@ -52,6 +52,12 @@ namespace PewPewSquad.Simulation
         public static float BossRadius(int hp) => Math.Min(95f, 30f + hp * 0.1f);
         public static float BossSpeed(int hp) => Math.Max(12f, 28f - hp * 0.026f);
 
+        // The alien: 40% bigger than a zombie chick, 100 hits to destroy, a steady walker.
+        // It is a big one (HP bar, shoves the walkers, pays BossCoins) with its own size.
+        public const float AlienRadius = EnemyRadius * 1.4f;
+        public const int AlienHp = 100;
+        public const float AlienSpeed = 20f;
+
         // ---------- Swarm physics ----------
         public const float SeparationStrength = 0.35f; // fraction of the overlap fixed per step
         public const float MaxPush = 2.5f;             // cap on the push in one step (px)

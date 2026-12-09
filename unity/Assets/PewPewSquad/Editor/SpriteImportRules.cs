@@ -23,9 +23,9 @@ namespace PewPewSquad.EditorTools
             importer.textureCompression = TextureImporterCompression.Uncompressed;
             importer.filterMode = FilterMode.Point;
 
-            // The zombie is a smooth 3D render in a 4x4 sheet (GameView cuts the frames):
-            // bilinear, and big enough for the 500 HP giant
-            if (assetPath.StartsWith(SpritesFolder + "zombie/"))
+            // The zombie and the alien are smooth 3D renders in 4x4 sheets (GameView cuts the
+            // frames): bilinear, and big enough for the 500 HP giant
+            if (assetPath.StartsWith(SpritesFolder + "zombie/") || assetPath.StartsWith(SpritesFolder + "alien/"))
             {
                 importer.filterMode = FilterMode.Bilinear;
                 importer.maxTextureSize = 2048;
