@@ -1,3 +1,11 @@
+# Pew Pew Squad
+
+Jogo estilo "Mob Control" com um pintinho em pixel art. O MVP (uma fase de
+teste) é um projeto Unity em [`unity/`](unity/README.md), que gera o APK Android
+do mesmo jeito que o Breakitthru. Abaixo, a descrição original do jogo.
+
+---
+
 Act as a Senior Game Developer. Build a complete, playable 2D "Mob Control"-style game in a single HTML file using only HTML, CSS, and Vanilla JavaScript on an HTML5 <canvas>. No libraries or external assets; draw everything with canvas primitives and gradients.
 
 ## Layout & Visuals (portrait, 9:16)

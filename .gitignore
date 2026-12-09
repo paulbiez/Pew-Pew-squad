@@ -1,0 +1,4 @@
+.DS_Store
+node_modules/
+# Android upload key and its passwords. Never commit.
+/signing/

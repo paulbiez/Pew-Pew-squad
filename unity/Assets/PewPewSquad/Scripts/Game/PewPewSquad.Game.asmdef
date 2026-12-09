@@ -1,0 +1,16 @@
+{
+    "name": "PewPewSquad.Game",
+    "rootNamespace": "PewPewSquad.Game",
+    "references": [
+        "PewPewSquad.Simulation"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
